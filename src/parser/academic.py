@@ -3,57 +3,38 @@ import os
 
 os.chdir(Path(__file__).resolve().parent.parent.parent)
 
-import pandas as pd
-import numpy as np
+import json
 import csv
 import re
 
 out = "data/parse/academic.csv"
-LIMIT = 2000
+LIMIT = 4000
 
 sent = re.compile(r"(?<=[.!?…])\s+")
-numbered = re.compile(r"^\s*\d+\.\s*", re.MULTILINE)
-meta = re.compile(r"^\s*(УТВЕРЖДЕНО|Вариант\s+\d+|Протокол\s+№|/Председатель)", re.MULTILINE)
+
+kazakh = re.compile(r"[әғқңөұүһіӘҒҚҢӨҰҮҺІ]")
+cyr = re.compile(r"[А-Яа-яЁё]")
 
 
-def is_test_doc(text: str) -> bool:
-    if not text or not isinstance(text, str) or len(text.strip()) < 200:
+def ru(text: str) -> bool:
+    if not text or len(text.strip()) < 20:
         return False
 
-    lines = [l.strip() for l in text.split("\n") if l.strip()]
-
-    if not lines:
+    if kazakh.search(text):
         return False
 
-    numbered_ratio = sum(1 for l in lines if numbered.match(l)) / len(lines)
-    short_ratio = sum(1 for l in lines if len(l) < 60) / len(lines)
-    has_meta = bool(meta.search(text))
-    question_ratio = text.count("?") / max(1, len(lines))
+    letters = [c for c in text if c.isalpha()]
 
-    return has_meta or numbered_ratio > 0.15 or (short_ratio > 0.5 and question_ratio > 0.1)
+    if not letters:
+        return False
 
+    if sum(1 for c in letters if cyr.match(c)) / len(letters) < 0.7:
+        return False
 
-def to_text(value) -> str:
-    if value is None:
-        return ""
+    if sum(1 for c in text if cyr.match(c)) / len(text) < 0.4:
+        return False
 
-    if isinstance(value, str):
-        return value
-
-    if isinstance(value, (list, tuple)):
-        return "\n".join(str(v) for v in value if v)
-
-    if isinstance(value, np.ndarray):
-        return "\n".join(str(v) for v in value.tolist() if v)
-
-    try:
-        if pd.isna(value):
-            return ""
-
-    except (TypeError, ValueError):
-        pass
-
-    return str(value)
+    return True
 
 
 def split(text: str, min: int = 2, count: int = 5) -> list[str]:
@@ -69,51 +50,38 @@ def split(text: str, min: int = 2, count: int = 5) -> list[str]:
     return [" ".join(sents[i:i + count]) for i in range(0, len(sents), count) if len(sents[i:i + count]) >= min]
 
 
-def read_parquet(path: str, cols: tuple, label: str) -> list[dict]:
-    if not Path(path).exists():
-        return []
+rows = []
 
-    df = pd.read_parquet(path)
-
-    col = next((c for c in cols if c in df.columns), None)
-
-    if col is None:
-        raise ValueError()
-
-    out_rows = []
-    skipped_empty = 0
-    skipped_test = 0
-
-    for _, row in df.iterrows():
-        if len(rows) + len(out_rows) >= LIMIT:
+with open("data/raw/ru_science_articles.jsonl", "r", encoding="utf-8") as f:
+    for line in f:
+        if len(rows) >= LIMIT:
             break
 
-        text = to_text(row.get(col))
+        obj = json.loads(line)
 
-        if len(text.strip()) < 30:
-            skipped_empty += 1
-            continue
+        text = None
 
-        if is_test_doc(text):
-            skipped_test += 1
+        for key in ("text", "content", "article", "body", "abstract", "full_text"):
+            val = obj.get(key)
+
+            if isinstance(val, str) and len(val) > 100:
+                text = val
+
+                break
+
+        if text is None:
+            candidates = [v for v in obj.values() if isinstance(v, str) and len(v) > 100]
+            
+            text = max(candidates, key=len) if candidates else ""
+
+        if not text or not ru(text):
             continue
 
         for frag in split(text):
-            out_rows.append({"text": frag})
+            rows.append({"id": len(rows), "text": frag})
 
-            if len(rows) + len(out_rows) >= LIMIT:
+            if len(rows) >= LIMIT:
                 break
-
-    return out_rows
-
-
-rows = []
-
-rows += read_parquet("data/raw/documents.parquet", ("document_text", "text", "body", "content"), "documents")
-rows += read_parquet("data/raw/presentations.parquet", ("slide_text", "text", "body", "content"), "presentations")
-
-for i, row in enumerate(rows):
-    row["id"] = i
 
 with open(out, "w", encoding="utf-8", newline="") as f:
     writer = csv.DictWriter(f, fieldnames=["id", "text"], quoting=csv.QUOTE_ALL)

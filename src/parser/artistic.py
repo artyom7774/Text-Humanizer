@@ -7,7 +7,7 @@ import csv
 import re
 
 out = "data/parse/artistic.csv"
-LIMIT = 2000
+LIMIT = 4000
 
 sent = re.compile(r"(?<=[.!?…])\s+")
 doc = re.compile(r"<startoftext>(.*?)<endoftext>", re.DOTALL)

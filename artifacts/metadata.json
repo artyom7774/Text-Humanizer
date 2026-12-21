@@ -1,7 +1,7 @@
 {
-  "n_samples_total": 250,
-  "n_train": 200,
-  "n_test": 50,
+  "n_samples_total": 292,
+  "n_train": 233,
+  "n_test": 59,
   "styles": [
     "formal",
     "casual",
@@ -13,25 +13,25 @@
   "encoder": "DeepPavlov/rubert-base-cased",
   "alphas_grid": "1e-2 .. 1e4, logspace 50",
   "alphas_chosen": {
-    "formal": 255.95479226995332,
-    "casual": 193.06977288832496,
-    "academic": 255.95479226995332,
-    "publicistic": 255.95479226995332,
+    "formal": 193.06977288832496,
+    "casual": 255.95479226995332,
+    "academic": 193.06977288832496,
+    "publicistic": 339.32217718953297,
     "artistic": 339.32217718953297
   },
   "data_file": "data/styles/styles.csv",
   "holdout_mae": {
-    "formal": 0.07852279794216158,
-    "casual": 0.08204887743294238,
-    "academic": 0.07194130462408065,
-    "publicistic": 0.10433597874641418,
-    "artistic": 0.08369906648993491
+    "formal": 0.07398193690736415,
+    "casual": 0.0602908641731335,
+    "academic": 0.08140867630303918,
+    "publicistic": 0.10366065633499016,
+    "artistic": 0.08215679948107671
   },
   "holdout_r": {
-    "formal": 0.9371462156286142,
-    "casual": 0.8619984877813304,
-    "academic": 0.94326398630693,
-    "publicistic": 0.9144475800464094,
-    "artistic": 0.9253392730741186
+    "formal": 0.9325108619179946,
+    "casual": 0.9302892120717806,
+    "academic": 0.9585565006491492,
+    "publicistic": 0.9010538471928027,
+    "artistic": 0.9238184079604027
   }
 }

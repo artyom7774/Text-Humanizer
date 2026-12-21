@@ -55,5 +55,3 @@ if __name__ == "__main__":
     X = embed(df["text"].tolist())
 
     np.save("data/styles/styles.npy", X)
-
-    print("matrix shape:", X.shape)

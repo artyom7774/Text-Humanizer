@@ -8,7 +8,7 @@ import csv
 import re
 
 out = "data/parse/casual.csv"
-LIMIT = 2000
+LIMIT = 4000
 
 sent = re.compile(r"(?<=[.!?…])\s+")
 

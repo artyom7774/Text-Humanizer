@@ -8,7 +8,7 @@ import re
 import pyarrow.parquet as pq
 
 out = "data/parse/formal.csv"
-LIMIT = 2000
+LIMIT = 4000
 
 sent = re.compile(r"(?<=[.!?…])\s+")
 

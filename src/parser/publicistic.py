@@ -8,7 +8,7 @@ import csv
 import re
 
 out = "data/parse/publicistic.csv"
-LIMIT = 2000
+LIMIT = 4000
 
 sent = re.compile(r"(?<=[.!?…])\s+")
 
@@ -26,29 +26,46 @@ def split(text: str, min: int = 2, count: int = 5) -> list[str]:
     return [" ".join(sents[i:i + count]) for i in range(0, len(sents), count) if len(sents[i:i + count]) >= min]
 
 
-df = pd.read_csv("data/raw/final_lenta_new.csv")
+path = "data/raw/final_lenta_new.csv"
 
-col = next((c for c in ("news", "body", "text", "content", "article") if c in df.columns), None)
+header = pd.read_csv(path, nrows=0).columns.tolist()
+col = next((c for c in ("news", "body", "text", "content", "article") if c in header), None)
 
 if col is None:
-    raise ValueError()
+    raise ValueError(f"нет текстовой колонки в {header}")
+
+use_cols = [col] + (["title"] if "title" in header else [])
 
 rows = []
 
-for _, row in df.iterrows():
+skipped = 0
+
+for chunk in pd.read_csv(path, chunksize=1000, usecols=use_cols):
     if len(rows) >= LIMIT:
         break
 
-    body = str(row.get(col) or "")
-    title = str(row.get("title") or "")
+    texts = chunk[col].tolist()
+    titles = chunk["title"].tolist() if "title" in use_cols else [""] * len(texts)
 
-    full = f"{title}. {body}".strip(". ") if title else body
-
-    for frag in split(full):
-        rows.append({"id": len(rows), "text": frag})
-
+    for text, title in zip(texts, titles):
         if len(rows) >= LIMIT:
             break
+
+        try:
+            body = str(text) if text is not None else ""
+            head = str(title) if title is not None else ""
+
+            full = f"{head}. {body}".strip(". ") if head else body
+
+            for frag in split(full):
+                rows.append({"id": len(rows), "text": frag})
+
+                if len(rows) >= LIMIT:
+                    break
+
+        except Exception:
+            skipped += 1
+            continue
 
 with open(out, "w", encoding="utf-8", newline="") as f:
     writer = csv.DictWriter(f, fieldnames=["id", "text"], quoting=csv.QUOTE_ALL)
