@@ -1,19 +1,23 @@
 Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
 Loading weights: 100%|██████████| 199/199 [00:00<00:00, 38513.59it/s]
-Total:  20%|██        | 5000/25000 [08:32<53:36,  6.22text/s]✓ [artistic] 5000 texts, 512.0 sec, 9.8 text/sec
+
+Total:  20%|██        | 5000/25000 [08:32<53:36,  6.22text/s] [artistic] 5000 texts, 512.0 sec, 9.8 text/sec
 dominant: {'artistic': 4272, 'casual': 578, 'formal': 98, 'publicistic': 36, 'academic': 16}
 mean: {'formal': 0.174, 'casual': 0.313, 'academic': 0.039, 'publicistic': 0.188, 'artistic': 0.746}
-Total:  40%|████      | 10000/25000 [16:39<18:43, 13.35text/s]✓ [casual] 5000 texts, 486.8 sec, 10.3 text/sec
+
+Total:  40%|████      | 10000/25000 [16:39<18:43, 13.35text/s] [casual] 5000 texts, 486.8 sec, 10.3 text/sec
 dominant: {'casual': 4569, 'formal': 283, 'artistic': 62, 'academic': 47, 'publicistic': 39}
 mean: {'formal': 0.163, 'casual': 0.645, 'academic': 0.065, 'publicistic': 0.118, 'artistic': 0.122}
-Total:  60%|██████    | 15000/25000 [31:45<18:11,  9.16text/s]✓ [official] 5000 texts, 906.5 sec, 5.5 text/sec
+
+Total:  60%|██████    | 15000/25000 [31:45<18:11,  9.16text/s] [official] 5000 texts, 906.5 sec, 5.5 text/sec
 dominant: {'formal': 4993, 'casual': 7}
 mean: {'formal': 0.872, 'casual': 0.027, 'academic': 0.156, 'publicistic': 0.055, 'artistic': 0.028}
-Total:  80%|████████  | 20000/25000 [36:53<08:04, 10.33text/s]✓ [publicistic] 5000 texts, 307.6 sec, 16.3 text/sec
+
+Total:  80%|████████  | 20000/25000 [36:53<08:04, 10.33text/s] [publicistic] 5000 texts, 307.6 sec, 16.3 text/sec
 dominant: {'formal': 1775, 'artistic': 956, 'publicistic': 881, 'casual': 726, 'academic': 662}
 mean: {'formal': 0.394, 'casual': 0.258, 'academic': 0.175, 'publicistic': 0.272, 'artistic': 0.202}
-Total: 100%|██████████| 25000/25000 [43:56<00:00,  9.48text/s]
-✓ [scientific] 5000 texts, 423.1 sec, 11.8 text/sec
+
+Total: 100%|██████████| 25000/25000 [43:56<00:00,  9.48text/s] [scientific] 5000 texts, 423.1 sec, 11.8 text/sec
 dominant: {'academic': 3115, 'formal': 1158, 'publicistic': 395, 'casual': 219, 'artistic': 113}
 mean: {'formal': 0.518, 'casual': 0.13, 'academic': 0.58, 'publicistic': 0.187, 'artistic': 0.088}
 

@@ -75,8 +75,7 @@ for path in paths:
         "top_dominant": out["dominant"].mode().iloc[0],
     })
 
-    overall.write(f"")
-    overall.write(f"✓ [{path.stem}] {n} texts, {dt:.1f} sec, {n / dt:.1f} text/sec")
+    overall.write(f" [{path.stem}] {n} texts, {dt:.1f} sec, {n / dt:.1f} text/sec")
     overall.write(f"dominant: {dominant_counts}")
     overall.write(f"mean: {means}")
 
