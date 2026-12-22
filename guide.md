@@ -165,7 +165,7 @@ print(f"Всего задач: {len(tasks)}")
 import pandas as pd
 import json
 
-df = pd.read_csv("data/styles/styles.csv")
+df = pd.read_csv("data/styles/styles-1.csv")
 
 FEWSHOT = {}
 for style in ["formal", "casual", "academic", "publicistic", "artistic"]:

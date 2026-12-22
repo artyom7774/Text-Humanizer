@@ -15,11 +15,15 @@ import json
 import time
 import re
 
-KEY = os.environ.get("KEY", "no")
+KEY = os.environ.get("KEY", "")
+
+assert KEY
+
 BASE_URL = "https://openminds.one/v1"
-MODEL = "gpt-6-astra"
+MODEL = "nvidia/nemotron-3.5-super-vl:free"
 
 TASKS_FILE = Path("data/learning/tasks.jsonl")
+
 RESPONSES_FILE = Path("data/learning/responses.jsonl")
 RESPONSES_FILE.parent.mkdir(parents=True, exist_ok=True)
 
@@ -82,6 +86,7 @@ MOJIBAKE_RE = re.compile(r"Ð[\x80-\xbf]|Ñ[\x80-\xbf]|â€|Ã[\x80-\xbf]|Ã©|
 def is_mojibake(s: str) -> bool:
     if not s:
         return False
+
     return bool(MOJIBAKE_RE.search(s))
 
 
@@ -115,6 +120,7 @@ def strip_leading_meta_plain(text: str) -> str:
 
     text_lower = text.lower()
     best_kw = None
+
     for kw in META_KEYWORDS:
         if text_lower.startswith(kw.lower()):
             if best_kw is None or len(kw) > len(best_kw):
@@ -144,19 +150,24 @@ def strip_meta(text: str) -> str:
         return text
 
     t = text
+
     for _ in range(3):
         prev = t
+
         t = strip_leading_meta_star(t)
         t = strip_leading_meta_plain(t)
+
         if t == prev:
             break
 
     t = strip_markdown(t).strip()
+
     return t if t else text
 
 
 def build_messages(source: str, target: str) -> list[dict]:
     examples = TEMPLATES[target]
+
     templates = "\n\n".join(
         f"Пример {i+1}:\n{ex}" for i, ex in enumerate(examples)
     )
@@ -218,35 +229,45 @@ def append_response(task: dict, response_text: str):
         "target_style": task["target_style"],
         "target": response_text.strip(),
     }
+
     with open(RESPONSES_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def load_done() -> set:
     done = set()
+
     if RESPONSES_FILE.exists():
         with open(RESPONSES_FILE, encoding="utf-8") as f:
             for line in f:
                 try:
                     r = json.loads(line)
+
                     if is_mojibake(r.get("target", "")):
                         continue
+
                     done.add((r["source"], r["target_style"]))
+
                 except json.JSONDecodeError:
                     continue
+
     return done
 
 
 def _extract_from_completed(event: dict) -> str:
     try:
         output = event["response"]["output"]
+
         for item in output:
             content = item.get("content") or []
+
             for c in content:
                 if isinstance(c, dict) and c.get("type") == "output_text":
                     return c.get("text", "") or ""
+
     except (KeyError, TypeError, IndexError):
         pass
+
     return ""
 
 
@@ -276,23 +297,30 @@ def call_api_stream(messages: list[dict], max_retries: int = 3) -> str:
 
             if response.status_code == 429:
                 wait = 2 ** attempt * 5
+
                 print(f"  [attempt {attempt_num}/{max_retries}] HTTP 429 (rate limit), waiting {wait}s")
                 print(f"  response body: {response.text[:300]}")
+
                 time.sleep(wait)
                 last_error = "HTTP 429 (rate limit)"
+
                 continue
 
             if response.status_code >= 500:
                 wait = 2 ** attempt * 3
+
                 print(f"  [attempt {attempt_num}/{max_retries}] HTTP {response.status_code} (server error), waiting {wait}s")
                 print(f"  response body: {response.text[:300]}")
+
                 time.sleep(wait)
                 last_error = f"HTTP {response.status_code}: {response.text[:300]}"
+
                 continue
 
             if response.status_code >= 400:
                 print(f"  [attempt {attempt_num}/{max_retries}] HTTP {response.status_code} (client error, not retried)")
                 print(f"  response body: {response.text[:500]}")
+
                 raise RuntimeError(f"HTTP {response.status_code}: {response.text[:300]}")
 
             response.encoding = "utf-8"
@@ -306,6 +334,7 @@ def call_api_stream(messages: list[dict], max_retries: int = 3) -> str:
 
                 try:
                     line = raw_line.decode("utf-8", errors="replace").strip()
+
                 except Exception:
                     continue
 
@@ -319,10 +348,12 @@ def call_api_stream(messages: list[dict], max_retries: int = 3) -> str:
 
                 if payload in ("[DONE]", "DONE"):
                     done_flag = True
+
                     break
 
                 try:
                     event = json.loads(payload)
+
                 except json.JSONDecodeError:
                     continue
 
@@ -330,26 +361,35 @@ def call_api_stream(messages: list[dict], max_retries: int = 3) -> str:
 
                 if etype in ("error", "response.failed") or "error" in event:
                     err = event.get("error") or event
+
                     print(f"  [attempt {attempt_num}/{max_retries}] in-stream error: {json.dumps(err, ensure_ascii=False)[:300]}")
+
                     last_error = f"in-stream error: {json.dumps(err, ensure_ascii=False)[:300]}"
+
                     break
 
                 if etype == "response.output_text.delta":
                     piece = event.get("delta", "") or ""
+
                     if piece:
                         chunks.append(piece)
+
                     continue
 
                 if "delta" in event and isinstance(event["delta"], str):
                     chunks.append(event["delta"])
+
                     continue
 
                 if etype in ("response.completed", "response.done"):
                     done_flag = True
+
                     if not chunks:
                         piece = _extract_from_completed(event)
+
                         if piece:
                             chunks.append(piece)
+
                     break
 
             text = "".join(chunks).strip()
@@ -357,39 +397,55 @@ def call_api_stream(messages: list[dict], max_retries: int = 3) -> str:
 
             if len(text) >= 40:
                 half = len(text) // 2
+
                 if text[:half] == text[half:]:
                     text = text[:half].strip()
 
             if is_mojibake(text):
                 print(f"  [attempt {attempt_num}/{max_retries}] mojibake detected, treating as failed")
+
                 last_error = "mojibake in response"
+
                 time.sleep(2 ** attempt * 2)
+
                 continue
 
             if not text:
                 print(f"  [attempt {attempt_num}/{max_retries}] empty response from stream (done={done_flag})")
+
                 last_error = "empty response from stream"
+
                 time.sleep(2 ** attempt * 2)
+
                 continue
 
             return text
 
         except requests.exceptions.Timeout as e:
             last_error = f"timeout: {e}"
+
             wait = 2 ** attempt * 3
+
             print(f"  [attempt {attempt_num}/{max_retries}] request timeout (110s), waiting {wait}s")
+
             time.sleep(wait)
 
         except requests.exceptions.ConnectionError as e:
             last_error = f"connection error: {e}"
+
             wait = 2 ** attempt * 3
+
             print(f"  [attempt {attempt_num}/{max_retries}] connection error ({type(e).__name__}): {str(e)[:300]}, waiting {wait}s")
+
             time.sleep(wait)
 
         except requests.exceptions.RequestException as e:
             last_error = f"request error: {e}"
+
             wait = 2 ** attempt * 3
+
             print(f"  [attempt {attempt_num}/{max_retries}] request error ({type(e).__name__}): {str(e)[:300]}, waiting {wait}s")
+
             time.sleep(wait)
 
     raise RuntimeError(f"Failed after {max_retries} attempts. Last error: {last_error}")
@@ -400,6 +456,7 @@ def main():
         tasks = [json.loads(line) for line in f]
 
     done = load_done()
+
     remaining = [t for t in tasks if (t["source"], t["target_style"]) not in done]
 
     print(f"Tasks total: {len(tasks)}, already done: {len(done)}, remaining: {len(remaining)}")
@@ -413,17 +470,23 @@ def main():
 
         try:
             target = call_api_stream(messages)
+
         except RuntimeError as e:
             failed += 1
+
             print(f"[task {i}] FAILED: {e}")
+
             continue
 
         if not target or len(target.strip()) < 20:
             skipped += 1
+
             print(f"[task {i}] SKIPPED: empty or too short response (len={len(target) if target else 0})")
+
             continue
 
         append_response(task, target)
+
         ok += 1
 
         time.sleep(1.0)

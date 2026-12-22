@@ -15,6 +15,7 @@ torch.set_num_threads(THREADS)
 torch.set_num_interop_threads(1)
 
 from src.validate.predict import score
+from src.validate.model import STYLES
 
 import pandas as pd
 
@@ -22,13 +23,7 @@ import tqdm
 import time
 import csv
 
-STYLES = ["formal", "casual", "academic", "publicistic", "artistic"]
-
-parse = Path("data/parse")
-out = Path("data/score")
-out.mkdir(parents=True, exist_ok=True)
-
-paths = sorted(parse.glob("*.csv"))
+paths = sorted(Path("data/parse").glob("*.csv"))
 
 total = 0
 
@@ -44,8 +39,6 @@ overall = tqdm.tqdm(total=total, desc="Total", unit="text", dynamic_ncols=True)
 summary = []
 
 for path in paths:
-    style = path.stem
-
     df = pd.read_csv(path, encoding="utf-8")
 
     texts = df["text"].tolist()
@@ -64,20 +57,26 @@ for path in paths:
 
     dt = time.perf_counter() - t0
 
-    out_df = pd.DataFrame(rows)
+    out = pd.DataFrame(rows)
 
-    out_df["dominant"] = out_df[STYLES].values.argmax(axis=1)
-    out_df["dominant"] = [STYLES[i] for i in out_df["dominant"]]
+    out["dominant"] = out[STYLES].values.argmax(axis=1)
+    out["dominant"] = [STYLES[i] for i in out["dominant"]]
 
-    out_path = out / f"{style}.csv"
-    out_df.to_csv(out_path, index=False, quoting=csv.QUOTE_ALL, encoding="utf-8")
+    out.to_csv(f"data/score/{path.stem}.csv", index=False, quoting=csv.QUOTE_ALL, encoding="utf-8")
 
-    dominant_counts = out_df["dominant"].value_counts().to_dict()
-    means = {s: round(float(out_df[s].mean()), 3) for s in STYLES}
+    dominant_counts = out["dominant"].value_counts().to_dict()
+    means = {s: round(float(out[s].mean()), 3) for s in STYLES}
 
-    summary.append({"dataset": style, "n": n, "sec": round(dt, 1), "per_sec": round(n / dt, 1), "top_dominant": out_df["dominant"].mode().iloc[0]})
+    summary.append({
+        "dataset": path.stem,
+        "n": n,
+        "sec": round(dt, 1),
+        "per_sec": round(n / dt, 1),
+        "top_dominant": out["dominant"].mode().iloc[0],
+    })
 
-    overall.write(f"✓ [{style}] {n} texts, {dt:.1f} sec, {n / dt:.1f} text/sec")
+    overall.write(f"")
+    overall.write(f"✓ [{path.stem}] {n} texts, {dt:.1f} sec, {n / dt:.1f} text/sec")
     overall.write(f"dominant: {dominant_counts}")
     overall.write(f"mean: {means}")
 
