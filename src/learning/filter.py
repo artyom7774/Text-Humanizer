@@ -20,23 +20,12 @@ import re
 IN = "data/learning/responses.jsonl"
 OUT = "data/learning/pairs.jsonl"
 
-TARGET_STYLE_MIN = 0.6
-SOURCE_STYLE_MAX = 0.3
+TARGET_STYLE_MIN = 0.35
+SOURCE_STYLE_MAX = 0.2
 
-COSINE_MIN = 0.85
+COSINE_MIN = 0.6
 
-META_KEYWORDS = (
-    "переписываю", "перерабатываю", "перефразирую", "перепишу",
-    "сохраняю", "сохраняя", "сохранив", "передаю", "оставляю", "адаптирую",
-    "уточняю", "планирую", "формулирую", "редактирую", "проверяю",
-    "переформулирую", "выбираю", "трансформирую", "переработаю",
-    "результат", "вот",
-    "here is", "here's", "rewriting", "rewritten", "rewrite",
-    "refining", "improving", "polishing", "enhancing",
-    "adjusting", "preserving", "keeping", "editing", "revising",
-    "planning", "formulating", "choosing", "adopting", "transforming",
-    "clarifying", "restructuring", "adapting", "rewording",
-)
+META_KEYWORDS = ()
 
 LEADING_META_STAR_RE = re.compile(r"^\s*\*{1,3}([^*\n]{1,250})\*{1,3}\s*")
 MARKDOWN_PAIR_RE = re.compile(r"\*{1,3}([^*\n]+?)\*{1,3}")

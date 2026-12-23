@@ -15,12 +15,22 @@ import json
 import time
 import re
 
-KEY = os.environ.get("KEY", "")
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:
+    pass
 
-assert KEY
+# URL = "https://request.tail1af8d9.ts.net"
+# URL = "http://127.0.0.1:5000"
+URL = "https://ge3.pythonanywhere.com"
+MODEL = "gemini-3.5-flash-lite"  # gemini-4-hydrogen
 
-BASE_URL = "https://openminds.one/v1"
-MODEL = "nvidia/nemotron-3.5-super-vl:free"
+REQUEST_ENDPOINT = f"{URL.rstrip('/')}/api/ai/request"
+STATUS_ENDPOINT = f"{URL.rstrip('/')}/api/ai/status"
+
+POLL_INTERVAL = 1.5
+POLL_TIMEOUT = 300
+SERVER_RETRIES = 5
 
 TASKS_FILE = Path("data/learning/tasks.jsonl")
 
@@ -222,6 +232,11 @@ def build_messages(source: str, target: str) -> list[dict]:
     ]
 
 
+def messages_to_prompt(messages: list[dict]) -> str:
+    # API принимает одно поле "message", поэтому склеиваем system + user
+    return "\n\n".join(m["content"] for m in messages)
+
+
 def append_response(task: dict, response_text: str):
     record = {
         "source": task["source"],
@@ -254,199 +269,132 @@ def load_done() -> set:
     return done
 
 
-def _extract_from_completed(event: dict) -> str:
+def send_chat_request(message: str, paths: list | None = None, retry: int = 0) -> str:
+    """Отправляет запрос, опрашивает статус и возвращает текст ответа."""
+    data = {
+        "message": message,
+        "model": MODEL,
+    }
+
+    handles = []
+    files = []
+
     try:
-        output = event["response"]["output"]
+        for path in paths or []:
+            if path and os.path.isfile(path):
+                handle = open(path, "rb")
+                handles.append(handle)
 
-        for item in output:
-            content = item.get("content") or []
+                files.append(("files", (os.path.basename(path), handle)))
 
-            for c in content:
-                if isinstance(c, dict) and c.get("type") == "output_text":
-                    return c.get("text", "") or ""
+        response = requests.post(
+            REQUEST_ENDPOINT,
+            data=data,
+            files=files or None,
+            timeout=POLL_TIMEOUT,
+        )
 
-    except (KeyError, TypeError, IndexError):
-        pass
+    finally:
+        for handle in handles:
+            handle.close()
 
-    return ""
+    if not response.ok:
+        raise RuntimeError(f"HTTP {response.status_code}: {response.text[:300]}")
+
+    try:
+        result = response.json()
+
+    except ValueError:
+        raise RuntimeError(f"bad server response: HTTP {response.status_code} {response.text[:300]}")
+
+    if "ids" not in result:
+        raise RuntimeError(f"no ids in response: {result}")
+
+    ids = result["ids"]
+
+    start = time.time()
+
+    while True:
+        if time.time() - start > POLL_TIMEOUT:
+            raise RuntimeError("timeout while waiting for status")
+
+        now = requests.get(f"{STATUS_ENDPOINT}/{ids}", timeout=30)
+        now.raise_for_status()
+
+        save = now.json()
+        status = save.get("status")
+
+        if status == "completed":
+            return save.get("response", "") or ""
+
+        elif status == "error":
+            err = save.get("error", "")
+
+            if isinstance(err, str) and err.startswith("HTTP 503") and retry < SERVER_RETRIES:
+                time.sleep(POLL_INTERVAL * (retry + 1))
+
+                return send_chat_request(message, paths, retry + 1)
+
+            raise RuntimeError(f"{err}")
+
+        elif status == "processing":
+            time.sleep(POLL_INTERVAL)
+
+        else:
+            raise RuntimeError(f"unexpected status: {save}")
 
 
-def call_api_stream(messages: list[dict], max_retries: int = 3) -> str:
+def call_api(messages: list[dict], max_retries: int = 3) -> str:
+    prompt = messages_to_prompt(messages)
+
     last_error = None
 
     for attempt in range(max_retries):
         attempt_num = attempt + 1
+        wait = 2 ** attempt * 3
 
         try:
-            response = requests.post(
-                f"{BASE_URL}/responses",
-                headers={
-                    "Authorization": f"Bearer {KEY}",
-                    "Content-Type": "application/json",
-                    "Accept": "text/event-stream",
-                },
-                json={
-                    "model": MODEL,
-                    "input": messages,
-                    "max_output_tokens": 600,
-                    "stream": True,
-                },
-                timeout=110,
-                stream=True,
-            )
-
-            if response.status_code == 429:
-                wait = 2 ** attempt * 5
-
-                print(f"  [attempt {attempt_num}/{max_retries}] HTTP 429 (rate limit), waiting {wait}s")
-                print(f"  response body: {response.text[:300]}")
-
-                time.sleep(wait)
-                last_error = "HTTP 429 (rate limit)"
-
-                continue
-
-            if response.status_code >= 500:
-                wait = 2 ** attempt * 3
-
-                print(f"  [attempt {attempt_num}/{max_retries}] HTTP {response.status_code} (server error), waiting {wait}s")
-                print(f"  response body: {response.text[:300]}")
-
-                time.sleep(wait)
-                last_error = f"HTTP {response.status_code}: {response.text[:300]}"
-
-                continue
-
-            if response.status_code >= 400:
-                print(f"  [attempt {attempt_num}/{max_retries}] HTTP {response.status_code} (client error, not retried)")
-                print(f"  response body: {response.text[:500]}")
-
-                raise RuntimeError(f"HTTP {response.status_code}: {response.text[:300]}")
-
-            response.encoding = "utf-8"
-
-            chunks = []
-            done_flag = False
-
-            for raw_line in response.iter_lines(decode_unicode=False):
-                if raw_line is None:
-                    continue
-
-                try:
-                    line = raw_line.decode("utf-8", errors="replace").strip()
-
-                except Exception:
-                    continue
-
-                if line.startswith("\ufeff"):
-                    line = line[1:].strip()
-
-                if not line or line.startswith(":") or not line.startswith("data:"):
-                    continue
-
-                payload = line[len("data:"):].strip()
-
-                if payload in ("[DONE]", "DONE"):
-                    done_flag = True
-
-                    break
-
-                try:
-                    event = json.loads(payload)
-
-                except json.JSONDecodeError:
-                    continue
-
-                etype = event.get("type", "")
-
-                if etype in ("error", "response.failed") or "error" in event:
-                    err = event.get("error") or event
-
-                    print(f"  [attempt {attempt_num}/{max_retries}] in-stream error: {json.dumps(err, ensure_ascii=False)[:300]}")
-
-                    last_error = f"in-stream error: {json.dumps(err, ensure_ascii=False)[:300]}"
-
-                    break
-
-                if etype == "response.output_text.delta":
-                    piece = event.get("delta", "") or ""
-
-                    if piece:
-                        chunks.append(piece)
-
-                    continue
-
-                if "delta" in event and isinstance(event["delta"], str):
-                    chunks.append(event["delta"])
-
-                    continue
-
-                if etype in ("response.completed", "response.done"):
-                    done_flag = True
-
-                    if not chunks:
-                        piece = _extract_from_completed(event)
-
-                        if piece:
-                            chunks.append(piece)
-
-                    break
-
-            text = "".join(chunks).strip()
-            text = strip_meta(text)
-
-            if len(text) >= 40:
-                half = len(text) // 2
-
-                if text[:half] == text[half:]:
-                    text = text[:half].strip()
-
-            if is_mojibake(text):
-                print(f"  [attempt {attempt_num}/{max_retries}] mojibake detected, treating as failed")
-
-                last_error = "mojibake in response"
-
-                time.sleep(2 ** attempt * 2)
-
-                continue
-
-            if not text:
-                print(f"  [attempt {attempt_num}/{max_retries}] empty response from stream (done={done_flag})")
-
-                last_error = "empty response from stream"
-
-                time.sleep(2 ** attempt * 2)
-
-                continue
-
-            return text
-
-        except requests.exceptions.Timeout as e:
-            last_error = f"timeout: {e}"
-
-            wait = 2 ** attempt * 3
-
-            print(f"  [attempt {attempt_num}/{max_retries}] request timeout (110s), waiting {wait}s")
-
-            time.sleep(wait)
-
-        except requests.exceptions.ConnectionError as e:
-            last_error = f"connection error: {e}"
-
-            wait = 2 ** attempt * 3
-
-            print(f"  [attempt {attempt_num}/{max_retries}] connection error ({type(e).__name__}): {str(e)[:300]}, waiting {wait}s")
-
-            time.sleep(wait)
+            text = send_chat_request(prompt)
 
         except requests.exceptions.RequestException as e:
-            last_error = f"request error: {e}"
+            last_error = f"request error ({type(e).__name__}): {str(e)[:300]}"
 
-            wait = 2 ** attempt * 3
-
-            print(f"  [attempt {attempt_num}/{max_retries}] request error ({type(e).__name__}): {str(e)[:300]}, waiting {wait}s")
+            print(f"  [attempt {attempt_num}/{max_retries}] {last_error}, waiting {wait}s")
 
             time.sleep(wait)
+
+            continue
+
+        except RuntimeError as e:
+            last_error = str(e)[:300]
+
+            print(f"  [attempt {attempt_num}/{max_retries}] API error: {last_error}, waiting {wait}s")
+
+            time.sleep(wait)
+
+            continue
+
+        text = strip_meta(text.strip())
+
+        if is_mojibake(text):
+            print(f"  [attempt {attempt_num}/{max_retries}] mojibake detected, treating as failed")
+
+            last_error = "mojibake in response"
+
+            time.sleep(wait)
+
+            continue
+
+        if not text:
+            print(f"  [attempt {attempt_num}/{max_retries}] empty response")
+
+            last_error = "empty response"
+
+            time.sleep(wait)
+
+            continue
+
+        return text
 
     raise RuntimeError(f"Failed after {max_retries} attempts. Last error: {last_error}")
 
@@ -469,7 +417,7 @@ def main():
         messages = build_messages(task["source"], task["target_style"])
 
         try:
-            target = call_api_stream(messages)
+            target = call_api(messages)
 
         except RuntimeError as e:
             failed += 1
